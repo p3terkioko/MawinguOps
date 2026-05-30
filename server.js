@@ -380,8 +380,7 @@ app.get('/api/sms/test', async (req, res) => {
         res.status(500).json({
             error: 'Internal Server Error',
             message: 'Failed to test SMS gateway',
-            details: error.message,
-            stack: error.stack
+            details: process.env.NODE_ENV === 'development' ? error.message : 'See server logs'
         });
     }
 });
@@ -473,7 +472,7 @@ app.post('/api/sms/advisory', async (req, res) => {
 });
 
 // Broadcast message to all farmers
-app.post('/api/sms/broadcast', async (req, res) => {
+app.post('/api/sms/broadcast', requireAdminKey, async (req, res) => {
     try {
         const { message } = req.body;
         
@@ -610,6 +609,16 @@ app.get('/api/sms/status', (req, res) => {
     }
 });
 
+// Admin API key middleware — protects sensitive data endpoints.
+// Set ADMIN_API_KEY env var to enable. Pass key as X-API-Key header or ?apiKey= query param.
+function requireAdminKey(req, res, next) {
+    const adminKey = process.env.ADMIN_API_KEY;
+    if (!adminKey) return next(); // Key not configured → open access (dev mode)
+    const provided = req.headers['x-api-key'] || req.query.apiKey;
+    if (provided && provided === adminKey) return next();
+    return res.status(401).json({ error: 'Unauthorized', message: 'Valid X-API-Key header required' });
+}
+
 // Register a new farmer
 app.post('/api/register', async (req, res) => {
     try {
@@ -719,7 +728,7 @@ app.get('/api/farmers/:phoneNumber', async (req, res) => {
 });
 
 // Get all farmers (admin/testing endpoint)
-app.get('/api/farmers', async (req, res) => {
+app.get('/api/farmers', requireAdminKey, async (req, res) => {
     try {
         const result = await database.getAllFarmers();
         
@@ -747,7 +756,7 @@ app.get('/api/farmers', async (req, res) => {
 });
 
 // Delete farmer
-app.delete('/api/farmers/:phoneNumber', async (req, res) => {
+app.delete('/api/farmers/:phoneNumber', requireAdminKey, async (req, res) => {
     try {
         const { phoneNumber } = req.params;
         
@@ -783,7 +792,7 @@ app.delete('/api/farmers/:phoneNumber', async (req, res) => {
 });
 
 // Get recent advisory history
-app.get('/api/advisories', async (req, res) => {
+app.get('/api/advisories', requireAdminKey, async (req, res) => {
     try {
         const limit = parseInt(req.query.limit) || 50;
         const result = await database.getAllAdvisories(limit);
@@ -1410,38 +1419,24 @@ function isValidLocation(location) {
         // Vota variations
         'VOTA': 'VOTA',
         'VOTTA': 'VOTA',
-        
-        // Masii variations
-        'MASII': 'MASII',
-        'MASI': 'MASII',
-        'MASIII': 'MASII',
-        
-        // Kangundo variations
-        'KANGUNDO': 'KANGUNDO',
-        'KANGUNDO': 'KANGUNDO',
-        'KANGUNDO': 'KANGUNDO',
-        
-        // Tala variations
-        'TALA': 'TALA',
-        'TALLA': 'TALA'
+
+        // Kathiani variations
+        'KATHIANI': 'KATHIANI',
+        'KATIANI': 'KATHIANI',
+
+        // Mwala variations
+        'MWALA': 'MWALA',
+        'MWALLA': 'MWALA'
     };
-    
+
     return locationAliases.hasOwnProperty(location.toUpperCase());
 }
 
 function normalizeLocation(location) {
     const locationMap = {
-        // Vota variations
         'VOTA': 'Vota', 'VOTTA': 'Vota',
-        
-        // Masii variations  
-        'MASII': 'Masii', 'MASI': 'Masii', 'MASIII': 'Masii',
-        
-        // Kangundo variations
-        'KANGUNDO': 'Kangundo',
-        
-        // Tala variations
-        'TALA': 'Tala', 'TALLA': 'Tala'
+        'KATHIANI': 'Kathiani', 'KATIANI': 'Kathiani',
+        'MWALA': 'Mwala', 'MWALLA': 'Mwala'
     };
     return locationMap[location.toUpperCase()] || location;
 }
@@ -1474,12 +1469,12 @@ COMMANDS:
 • ADVISORY [CROP] [LOCATION]
 
 CROPS: Maize, Beans, Sorghum
-LOCATIONS: Vota, Masii, Kangundo, Tala
+LOCATIONS: Vota, Kathiani, Mwala
 
 EXAMPLES:
 • MAWINGU MAIZE VOTA
-• WEATHER BEANS MASII
-• ADVISORY SORGHUM KANGUNDO
+• WEATHER BEANS KATHIANI
+• ADVISORY SORGHUM MWALA
 
 Get instant AI-powered farming advice based on current weather conditions!`;
             
@@ -1508,15 +1503,14 @@ Get instant AI-powered farming advice based on current weather conditions!`;
             
             // Save to database for tracking
             try {
-                await database.saveAdvisoryHistory({
-                    phoneNumber: phoneNumber,
-                    location: command.location,
-                    crop: command.crop,
-                    recommendation: advisory.recommendation,
-                    advisory: advisory.advisory,
-                    timestamp: new Date().toISOString(),
-                    source: 'SMS_COMMAND'
-                });
+                await database.saveAdvisory(
+                    phoneNumber,
+                    normalizedLocation,
+                    normalizedCrop,
+                    advisory.advisory,
+                    advisory.recommendation,
+                    { source: 'SMS_COMMAND', timestamp: new Date().toISOString() }
+                );
             } catch (dbError) {
                 console.warn('[MawinguOps] Warning: Could not save to database:', dbError.message);
             }

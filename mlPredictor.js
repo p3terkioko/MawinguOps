@@ -46,7 +46,9 @@ class MLPredictor {
 
             // Call Python script with weather data
             const jsonData = JSON.stringify(inputData);
-            const pythonProcess = spawn('C:/Users/hp/Desktop/mycode/opstest/.venv/Scripts/python.exe', [this.pythonScript], {
+            const pythonBin = process.env.PYTHON_BIN ||
+                (process.platform === 'win32' ? 'python' : 'python3');
+            const pythonProcess = spawn(pythonBin, [this.pythonScript], {
                 stdio: ['pipe', 'pipe', 'pipe']
             });
             
